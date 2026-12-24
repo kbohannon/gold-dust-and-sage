@@ -1158,6 +1158,8 @@
       },
       onToast: toast
     });
+    // Preload built-in Stevie Nicks / Fleetwood Mac previews immediately so tapping plays synchronously!
+    player.preloadTracks([...VINYLS, ...state.songs]);
 
     document.getElementById("vinylBtn").addEventListener("click", () => {
       const v = VINYLS[state.vinylIdx % VINYLS.length];
@@ -1584,7 +1586,7 @@
       installBtn.style.display = "none";
     });
     if ("serviceWorker" in navigator && (location.protocol === "http:" || location.protocol === "https:")) {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
+      navigator.serviceWorker.register("./sw.js").then((reg) => reg.update()).catch(() => {});
     }
 
     // Warm Terracotta & Ochre Floating Petals
