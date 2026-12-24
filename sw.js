@@ -1,7 +1,9 @@
-const CACHE_NAME = "gold-dust-sage-v1";
+const CACHE_NAME = "gold-dust-sage-v3";
 const ASSETS = [
   "./",
   "./index.html",
+  "./cloud-sync.js",
+  "./meal-autopilot.js",
   "./manifest.json",
   "./icon.svg",
   "./icon-192.png",
@@ -23,20 +25,21 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// Network-first for HTML/JS so updates appear immediately on Mac & iPhone, with offline fallback
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  if (url.origin !== location.origin) return;
+
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request)
-        .then((res) => {
-          if (res && res.status === 200 && res.type === "basic") {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(event.request, copy));
-          }
-          return res;
-        })
-        .catch(() => caches.match("./index.html"));
-    })
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.status === 200 && res.type === "basic") {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(event.request, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request).then((cached) => cached || caches.match("./index.html")))
   );
 });
