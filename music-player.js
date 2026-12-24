@@ -1,4 +1,4 @@
-// Gold Dust & Sage — Apple Music Embed + Instant iTunes Audio Preview Player
+// Gold Dust & Sage — Bulletproof Apple Music Embed + Instant JSONP iTunes Audio Preview Player
 
 const FALLBACK_TRACKS = {
   "gold dust woman|fleetwood mac": {
@@ -7,15 +7,41 @@ const FALLBACK_TRACKS = {
     trackViewUrl: "https://music.apple.com/us/album/gold-dust-woman/594061854?i=594062451",
     embedUrl: "https://embed.music.apple.com/us/album/gold-dust-woman/594061854?i=594062451"
   },
+  "silver springs|fleetwood mac": {
+    trackName: "Silver Springs",
+    artistName: "Fleetwood Mac",
+    trackViewUrl: "https://music.apple.com/us/song/silver-springs/594158407",
+    embedUrl: "https://embed.music.apple.com/us/song/silver-springs/594158407"
+  },
+  "edge of seventeen|stevie nicks": {
+    trackName: "Edge of Seventeen",
+    artistName: "Stevie Nicks",
+    trackViewUrl: "https://music.apple.com/us/song/edge-of-seventeen/1138596660",
+    embedUrl: "https://embed.music.apple.com/us/song/edge-of-seventeen/1138596660"
+  },
   "dreams|fleetwood mac": {
     trackName: "Dreams",
     artistName: "Fleetwood Mac",
-    trackViewUrl: "https://music.apple.com/us/album/dreams/594061854?i=594061854",
-    embedUrl: "https://embed.music.apple.com/us/album/dreams/594061854"
+    trackViewUrl: "https://music.apple.com/us/song/dreams/594061854",
+    embedUrl: "https://embed.music.apple.com/us/song/dreams/594061854"
+  },
+  "gypsy|fleetwood mac": {
+    trackName: "Gypsy",
+    artistName: "Fleetwood Mac",
+    trackViewUrl: "https://music.apple.com/us/song/gypsy/594061730",
+    embedUrl: "https://embed.music.apple.com/us/song/gypsy/594061730"
+  },
+  "rhiannon|fleetwood mac": {
+    trackName: "Rhiannon",
+    artistName: "Fleetwood Mac",
+    trackViewUrl: "https://music.apple.com/us/song/rhiannon/594061803",
+    embedUrl: "https://embed.music.apple.com/us/song/rhiannon/594061803"
   }
 };
 
 const lookupCache = new Map();
+const inflightCache = new Map();
+let jsonpSeq = 0;
 
 function normalizeKey(song, artist) {
   return `${String(song || "").trim().toLowerCase()}|${String(artist || "").trim().toLowerCase()}`;
@@ -33,58 +59,100 @@ function toEmbedUrl(appleMusicUrl) {
   }
 }
 
-// Lookup official Apple iTunes track (returns real previewUrl + exact Apple Music embedUrl + album art)
+// JSONP loader avoids browser CORS blocks on itunes.apple.com/search
+function jsonpItunesSearch(searchTerm) {
+  return new Promise((resolve, reject) => {
+    const cbName = `__gd_itunes_cb_${Date.now()}_${++jsonpSeq}`;
+    const script = document.createElement("script");
+    let settled = false;
+
+    const cleanup = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { delete window[cbName]; } catch { window[cbName] = undefined; }
+      script.remove();
+    };
+
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("iTunes lookup timed out"));
+    }, 8000);
+
+    window[cbName] = (data) => {
+      cleanup();
+      resolve(data);
+    };
+
+    script.onerror = () => {
+      cleanup();
+      reject(new Error("iTunes JSONP script failed"));
+    };
+
+    script.src = `https://itunes.apple.com/search?term=${encodeURIComponent(searchTerm)}&entity=song&media=music&limit=5&country=us&callback=${cbName}`;
+    document.head.appendChild(script);
+  });
+}
+
 async function lookupAppleTrack(song, artist) {
   const key = normalizeKey(song, artist);
   if (lookupCache.has(key)) return lookupCache.get(key);
+  if (inflightCache.has(key)) return inflightCache.get(key);
 
   const searchTerm = artist && !artist.toLowerCase().includes("tap +")
     ? `${song} ${artist}`
     : song;
 
-  try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(searchTerm)}&entity=song&media=music&limit=3&country=us`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("iTunes search error");
-    const json = await res.json();
-    const results = Array.isArray(json.results) ? json.results : [];
+  const task = (async () => {
+    try {
+      const json = await jsonpItunesSearch(searchTerm);
+      const results = Array.isArray(json?.results) ? json.results : [];
+      const artistLower = String(artist || "").toLowerCase();
+      const match =
+        results.find((r) => r.previewUrl && artistLower && String(r.artistName || "").toLowerCase().includes(artistLower)) ||
+        results.find((r) => r.previewUrl) ||
+        results[0];
 
-    // Prefer exact artist match if available
-    const artistLower = String(artist || "").toLowerCase();
-    const match =
-      results.find((r) => artistLower && String(r.artistName || "").toLowerCase().includes(artistLower)) ||
-      results[0];
-
-    if (match) {
-      const info = {
-        trackName: match.trackName || song,
-        artistName: match.artistName || artist,
-        previewUrl: match.previewUrl || "",
-        trackViewUrl: match.trackViewUrl || "",
-        embedUrl: toEmbedUrl(match.trackViewUrl),
-        artwork: (match.artworkUrl100 || "").replace("100x100", "200x200")
-      };
-      lookupCache.set(key, info);
-      return info;
+      if (match) {
+        const fb = FALLBACK_TRACKS[key];
+        const info = {
+          trackName: match.trackName || song,
+          artistName: match.artistName || artist,
+          previewUrl: match.previewUrl || "",
+          trackViewUrl: match.trackViewUrl || fb?.trackViewUrl || "",
+          embedUrl: toEmbedUrl(match.trackViewUrl) || fb?.embedUrl || "",
+          artwork: (match.artworkUrl100 || "").replace("100x100", "200x200")
+        };
+        lookupCache.set(key, info);
+        return info;
+      }
+    } catch (err) {
+      console.warn("Apple JSONP track lookup fallback:", err);
     }
-  } catch (err) {
-    console.warn("Apple track lookup fallback:", err);
-  }
 
-  const fb = FALLBACK_TRACKS[key] || {
-    trackName: song,
-    artistName: artist || "Apple Music",
-    previewUrl: "",
-    trackViewUrl: `https://music.apple.com/us/search?term=${encodeURIComponent(searchTerm)}`,
-    embedUrl: ""
-  };
-  lookupCache.set(key, fb);
-  return fb;
+    const fb = FALLBACK_TRACKS[key] || {
+      trackName: song,
+      artistName: artist || "Apple Music",
+      previewUrl: "",
+      trackViewUrl: `https://music.apple.com/us/search?term=${encodeURIComponent(searchTerm)}`,
+      embedUrl: ""
+    };
+    lookupCache.set(key, fb);
+    return fb;
+  })();
+
+  inflightCache.set(key, task);
+  try {
+    return await task;
+  } finally {
+    inflightCache.delete(key);
+  }
 }
 
 export function createSanctuaryPlayer({ onStateChange, onToast }) {
   const audio = new Audio();
-  audio.preload = "none";
+  audio.preload = "auto";
+  audio.playsInline = true;
 
   let currentKey = "";
   let currentTrack = null;
@@ -114,8 +182,19 @@ export function createSanctuaryPlayer({ onStateChange, onToast }) {
     isLoading = false;
     isPlaying = false;
     emit();
-    onToast?.("Preview unavailable offline — open in Apple Music anytime 🎵");
+    onToast?.("Audio preview hiccup — opening Apple Music player 🎵");
   });
+
+  // Preload built-in tracks on page load so audio.play() runs synchronously inside the user's tap!
+  function preloadTracks(tracks) {
+    (tracks || []).forEach((t) => {
+      const song = t.song || t.title;
+      const artist = t.artist || "";
+      if (song && !artist.toLowerCase().includes("tap +")) {
+        lookupAppleTrack(song, artist).catch(() => {});
+      }
+    });
+  }
 
   async function togglePreview(song, artist) {
     const key = normalizeKey(song, artist);
@@ -125,9 +204,33 @@ export function createSanctuaryPlayer({ onStateChange, onToast }) {
     }
 
     currentKey = key;
+    const cached = lookupCache.get(key);
+
+    // Fast synchronous path (100% Safari/iOS/Chrome user-gesture safe!)
+    if (cached?.previewUrl) {
+      currentTrack = cached;
+      isLoading = true;
+      emit();
+      try {
+        audio.pause();
+        audio.src = cached.previewUrl;
+        audio.currentTime = 0;
+        const p = audio.play();
+        if (p) await p;
+        onToast?.(`Now spinning: ${cached.trackName} — ${cached.artistName} 🎵`);
+        return;
+      } catch {
+        isLoading = false;
+        isPlaying = false;
+        emit();
+        openAppleMusicDrawer(song, artist);
+        return;
+      }
+    }
+
+    // Async lookup path if user tapped before preload finished
     isLoading = true;
     emit();
-
     const info = await lookupAppleTrack(song, artist);
     currentTrack = info;
 
@@ -142,13 +245,16 @@ export function createSanctuaryPlayer({ onStateChange, onToast }) {
     try {
       audio.pause();
       audio.src = info.previewUrl;
-      await audio.play();
-      onToast?.(`Now spinning preview: ${info.trackName} — ${info.artistName} 🎵`);
+      audio.currentTime = 0;
+      const p = audio.play();
+      if (p) await p;
+      onToast?.(`Now spinning: ${info.trackName} — ${info.artistName} 🎵`);
     } catch {
+      // Browser blocked delayed autoplay after async fetch — open drawer with direct <audio controls> + Apple Music!
       isLoading = false;
       isPlaying = false;
       emit();
-      onToast?.("Tap Play again to start audio (browser requires a direct tap).");
+      openAppleMusicDrawer(song, artist);
     }
   }
 
@@ -164,9 +270,7 @@ export function createSanctuaryPlayer({ onStateChange, onToast }) {
     const drawerPanel = document.getElementById("drawerPanel");
     if (!drawerBg || !drawerPanel) return;
 
-    // Pause quick preview so both don't overlap
     audio.pause();
-
     const theme = document.documentElement.getAttribute("data-theme") === "dusk" ? "dark" : "light";
 
     drawerPanel.innerHTML = `
@@ -177,7 +281,7 @@ export function createSanctuaryPlayer({ onStateChange, onToast }) {
         </div>
         <button class="soft-icon-btn" id="closeMusicX">✕</button>
       </div>
-      <p style="font-size:13px;color:var(--ink-muted);">Finding your track on Apple Music…</p>
+      <p style="font-size:13px;color:var(--ink-muted);">Tuning your track on Apple Music…</p>
     `;
     drawerBg.classList.add("open");
     drawerPanel.querySelector("#closeMusicX").onclick = () => drawerBg.classList.remove("open");
@@ -189,13 +293,25 @@ export function createSanctuaryPlayer({ onStateChange, onToast }) {
 
     drawerPanel.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
-        <div>
-          <div class="kicker">🍎 Apple Music Sanctuary Player</div>
-          <h2 class="serif" style="font-size:1.85rem;line-height:1.1;margin-top:2px;">${escapeHtml(info.trackName)}</h2>
-          <div style="font-size:13px;color:var(--ink-muted);margin-top:2px;">${escapeHtml(info.artistName)}</div>
+        <div style="display:flex;gap:12px;align-items:center;">
+          ${info.artwork ? `<img src="${escapeHtml(info.artwork)}" alt="" style="width:54px;height:54px;border-radius:12px;object-fit:cover;box-shadow:var(--shadow-soft);" />` : ""}
+          <div>
+            <div class="kicker">🍎 Apple Music Sanctuary Player</div>
+            <h2 class="serif" style="font-size:1.75rem;line-height:1.1;margin-top:2px;">${escapeHtml(info.trackName)}</h2>
+            <div style="font-size:13px;color:var(--ink-muted);margin-top:2px;">${escapeHtml(info.artistName)}</div>
+          </div>
         </div>
         <button class="soft-icon-btn" id="closeMusicX">✕</button>
       </div>
+
+      ${
+        info.previewUrl
+          ? `<div style="padding:12px 14px;border-radius:16px;background:var(--ochre-soft);border:1px solid var(--border);">
+              <div class="kicker" style="font-size:10px;margin-bottom:8px;">🎵 Instant Audio Preview</div>
+              <audio controls preload="auto" style="width:100%;height:38px;" src="${escapeHtml(info.previewUrl)}"></audio>
+            </div>`
+          : ""
+      }
 
       ${
         embedSrc
@@ -210,38 +326,23 @@ export function createSanctuaryPlayer({ onStateChange, onToast }) {
                 title="${escapeHtml(info.trackName)} on Apple Music">
               </iframe>
             </div>`
-          : `<div style="padding:18px;border-radius:16px;background:var(--surface-tint);border:1px solid var(--border);font-size:13.5px;color:var(--ink-muted);">
-              Tap below to open <strong>${escapeHtml(info.trackName)}</strong> directly in Apple Music.
-            </div>`
+          : ""
       }
 
-      <p style="font-size:12.5px;color:var(--ink-soft);">
-        Signed into Apple Music in Safari? Press Play above for the <strong>full track</strong> right here. Or tap Instant Preview for a quick 30-second spin!
+      <p style="font-size:12px;color:var(--ink-soft);">
+        Tap Play on the Apple Music card above for the <strong>full song</strong> (when signed into Apple Music), or press Play on the instant preview bar!
       </p>
 
-      <div style="display:flex;flex-direction:column;gap:8px;">
-        ${
-          info.previewUrl
-            ? `<button class="boho-btn boho-btn-terra" style="justify-content:center;padding:10px;" id="drawerQuickPreviewBtn">▶ Play Instant 30-Sec Preview</button>`
-            : ""
-        }
-        <a class="boho-btn boho-btn-sage" href="${escapeHtml(info.trackViewUrl)}" target="_blank" rel="noopener" style="justify-content:center;padding:10px;">
-          🍎 Open Full Song in Apple Music App ↗
-        </a>
-      </div>
+      <a class="boho-btn boho-btn-sage" href="${escapeHtml(info.trackViewUrl)}" target="_blank" rel="noopener" style="justify-content:center;padding:10px;">
+        🍎 Open Full Song in Apple Music App ↗
+      </a>
     `;
 
     drawerPanel.querySelector("#closeMusicX").onclick = () => drawerBg.classList.remove("open");
-    const prevBtn = drawerPanel.querySelector("#drawerQuickPreviewBtn");
-    if (prevBtn) {
-      prevBtn.onclick = () => {
-        drawerBg.classList.remove("open");
-        togglePreview(info.trackName, info.artistName);
-      };
-    }
   }
 
   return {
+    preloadTracks,
     togglePreview,
     stopPreview,
     openAppleMusicDrawer,
