@@ -644,7 +644,7 @@
       </div>
       <div>
         <div class="serif" style="font-size:1.45rem; font-weight:700; line-height:1;">Gold Dust &amp; Sage</div>
-        <div class="kicker" style="font-size:9.5px; color:var(--ink-soft);">Krista's Boho Sanctuary</div>
+        <div class="kicker" style="font-size:9.5px; color:var(--ink-soft);">Krista's Boho Sanctuary · v9</div>
       </div>
     </div>
 
@@ -2560,8 +2560,9 @@ const FALLBACK_TRACKS = {
   "gold dust woman|fleetwood mac": {
     trackName: "Gold Dust Woman",
     artistName: "Fleetwood Mac",
-    trackViewUrl: "https://music.apple.com/us/album/gold-dust-woman/594061854?i=594062451",
-    embedUrl: "https://embed.music.apple.com/us/album/gold-dust-woman/594061854?i=594062451"
+    previewUrl: "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/e3/a1/bc/e3a1bce0-47bc-f6be-1e18-bf1253d0e7e9/mzaf_4082174660549720233.plus.aac.p.m4a",
+    trackViewUrl: "https://music.apple.com/us/album/gold-dust-woman/651879763?i=651880163",
+    embedUrl: "https://embed.music.apple.com/us/album/gold-dust-woman/651879763?i=651880163"
   },
   "silver springs|fleetwood mac": {
     trackName: "Silver Springs",
@@ -2706,16 +2707,35 @@ async function lookupAppleTrack(song, artist) {
 }
 
 function createSanctuaryPlayer({ onStateChange, onToast }) {
-  // Mount a real <audio> element in DOM for maximum iOS Safari compatibility
+  // Mount a real visible floating mini audio bar in DOM for 100% iOS Safari / iPhone compatibility
+  let miniBar = document.getElementById("sanctuaryMiniPlayer");
   let audio = document.getElementById("sanctuaryAudioEl");
-  if (!audio) {
-    audio = document.createElement("audio");
-    audio.id = "sanctuaryAudioEl";
-    audio.setAttribute("playsinline", "");
-    audio.setAttribute("webkit-playsinline", "");
-    audio.preload = "none";
-    audio.style.display = "none";
-    document.body.appendChild(audio);
+  if (!miniBar) {
+    miniBar = document.createElement("div");
+    miniBar.id = "sanctuaryMiniPlayer";
+    miniBar.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:82px;z-index:420;width:min(94vw,430px);background:var(--surface);border:1.5px solid var(--border-warm);border-radius:20px;padding:10px 14px;box-shadow:var(--shadow-lift);display:none;flex-direction:column;gap:6px;";
+    miniBar.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div style="min-width:0;">
+          <div class="kicker" style="font-size:9px;">🎵 Now Spinning</div>
+          <div id="miniTrackTitle" class="serif" style="font-size:1.05rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Gold Dust Woman</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0;">
+          <button type="button" class="soft-icon-btn" id="miniFullBtn" style="padding:4px 9px;font-size:11px;box-shadow:none;">🍎 Full</button>
+          <button type="button" class="soft-icon-btn" id="miniCloseBtn" style="padding:4px 9px;font-size:11px;box-shadow:none;">✕</button>
+        </div>
+      </div>
+      <audio id="sanctuaryAudioEl" controls playsinline webkit-playsinline preload="metadata" style="width:100%;height:36px;"></audio>
+    `;
+    document.body.appendChild(miniBar);
+    audio = document.getElementById("sanctuaryAudioEl");
+    document.getElementById("miniCloseBtn").onclick = () => {
+      audio.pause();
+      miniBar.style.display = "none";
+    };
+    document.getElementById("miniFullBtn").onclick = () => {
+      if (currentTrack) openAppleMusicDrawer(currentTrack.trackName, currentTrack.artistName);
+    };
   }
 
   let currentKey = "";
@@ -2760,7 +2780,13 @@ function createSanctuaryPlayer({ onStateChange, onToast }) {
 
   function startAudioDirect(info) {
     // NEVER set audio.currentTime = 0 right after assigning audio.src — iOS Safari throws InvalidStateError!
+    if (miniBar) {
+      miniBar.style.display = "flex";
+      const t = document.getElementById("miniTrackTitle");
+      if (t) t.textContent = `${info.trackName} — ${info.artistName}`;
+    }
     audio.pause();
+    audio.setAttribute("src", info.previewUrl);
     audio.src = info.previewUrl;
     audio.load();
     return audio.play();
@@ -2774,7 +2800,7 @@ function createSanctuaryPlayer({ onStateChange, onToast }) {
     }
 
     currentKey = key;
-    const cached = lookupCache.get(key);
+    const cached = lookupCache.get(key) || FALLBACK_TRACKS[key];
 
     // Synchronous path inside user gesture — works on iPhone Safari & Home Screen PWA!
     if (cached?.previewUrl) {
@@ -3020,13 +3046,13 @@ function musicEscapeHtml(str) {
     function loadState() {
       try {
         const raw = localStorage.getItem(STORE_KEY);
-        if (!raw) return structuredClone(DEFAULT_STATE);
+        if (!raw) return ((o)=>JSON.parse(JSON.stringify(o)))(DEFAULT_STATE);
         const parsed = JSON.parse(raw);
-        const merged = Object.assign(structuredClone(DEFAULT_STATE), parsed);
+        const merged = Object.assign(((o)=>JSON.parse(JSON.stringify(o)))(DEFAULT_STATE), parsed);
         if (!merged.mealPlan) merged.mealPlan = defaultMealPlan();
-        if (!Array.isArray(merged.sundayReset)) merged.sundayReset = structuredClone(DEFAULT_STATE.sundayReset);
+        if (!Array.isArray(merged.sundayReset)) merged.sundayReset = ((o)=>JSON.parse(JSON.stringify(o)))(DEFAULT_STATE.sundayReset);
         return merged;
-      } catch { return structuredClone(DEFAULT_STATE); }
+      } catch { return ((o)=>JSON.parse(JSON.stringify(o)))(DEFAULT_STATE); }
     }
     let state = loadState();
     let cloud = null;
@@ -3266,7 +3292,7 @@ function musicEscapeHtml(str) {
       document.getElementById("songSleeves").innerHTML = state.songs.map((s, i) => {
         const playing = player.isPlayingTrack(s.title, s.artist);
         const loading = player.isLoadingTrack(s.title, s.artist);
-        const isPlaceholder = s.artist.toLowerCase().includes("tap +");
+        const isPlaceholder = String(s.artist || "").toLowerCase().includes("tap +");
         return `
         <div class="sleeve">
           <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -3480,7 +3506,7 @@ function musicEscapeHtml(str) {
         const file = picker.files[0]; if (!file) return;
         const r = new FileReader();
         r.onload = () => {
-          try { state = Object.assign(structuredClone(DEFAULT_STATE), JSON.parse(r.result)); save(); applyTheme(); renderAll(); toast("Sanctuary restored ✦"); }
+          try { state = Object.assign(((o)=>JSON.parse(JSON.stringify(o)))(DEFAULT_STATE), JSON.parse(r.result)); save(); applyTheme(); renderAll(); toast("Sanctuary restored ✦"); }
           catch { toast("Could not read that backup file."); }
         };
         r.readAsText(file);
@@ -3504,7 +3530,12 @@ function musicEscapeHtml(str) {
       installBtn.style.display = "none";
     });
     if ("serviceWorker" in navigator && (location.protocol === "http:" || location.protocol === "https:")) {
-      navigator.serviceWorker.register("./sw.js").then((reg) => reg.update()).catch(() => {});
+      navigator.serviceWorker.getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => {});
+    }
+    if ("caches" in window) {
+      caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {});
     }
 
     // Warm Terracotta & Ochre Floating Petals
@@ -3554,9 +3585,9 @@ function musicEscapeHtml(str) {
     cloud = initSanctuaryCloud({
       getState: () => state,
       applyCloudState: (cloudState) => {
-        state = Object.assign(structuredClone(DEFAULT_STATE), cloudState);
+        state = Object.assign(((o)=>JSON.parse(JSON.stringify(o)))(DEFAULT_STATE), cloudState);
         if (!state.mealPlan) state.mealPlan = defaultMealPlan();
-        if (!Array.isArray(state.sundayReset)) state.sundayReset = structuredClone(DEFAULT_STATE.sundayReset);
+        if (!Array.isArray(state.sundayReset)) state.sundayReset = ((o)=>JSON.parse(JSON.stringify(o)))(DEFAULT_STATE.sundayReset);
         try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}
         applyTheme();
         renderAll();
