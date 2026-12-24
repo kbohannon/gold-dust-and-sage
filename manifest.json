@@ -1,0 +1,30 @@
+{
+  "name": "Gold Dust & Sage — Krista's Boho Sanctuary",
+  "short_name": "Gold Dust",
+  "description": "Krista's warm boho daily sanctuary — Stevie Nicks vinyl moods, 30·50·30 milestones, Zumba & movement, 100+ books & indie bookshop passport, and mindful peace.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f6efe4",
+  "theme_color": "#f6efe4",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
