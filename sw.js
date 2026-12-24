@@ -1,9 +1,10 @@
-const CACHE_NAME = "gold-dust-sage-v4";
+const CACHE_NAME = "gold-dust-sage-v5";
 const ASSETS = [
   "./",
   "./index.html",
   "./cloud-sync.js",
   "./meal-autopilot.js",
+  "./music-player.js",
   "./manifest.json",
   "./icon.svg",
   "./icon-192.png",
