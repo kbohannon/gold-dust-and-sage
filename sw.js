@@ -1,10 +1,7 @@
-const CACHE_NAME = "gold-dust-sage-v6";
+const CACHE_NAME = "gold-dust-sage-v8";
 const ASSETS = [
   "./",
   "./index.html",
-  "./cloud-sync.js",
-  "./meal-autopilot.js",
-  "./music-player.js",
   "./manifest.json",
   "./icon.svg",
   "./icon-192.png",
@@ -26,14 +23,14 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// Network-first for HTML/JS so updates appear immediately on Mac & iPhone, with offline fallback
+// Always fetch fresh HTML/assets from network first (bypassing stale HTTP cache), offline cache fallback
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
   if (url.origin !== location.origin) return;
 
   event.respondWith(
-    fetch(event.request)
+    fetch(new Request(event.request, { cache: "no-cache" }))
       .then((res) => {
         if (res && res.status === 200 && res.type === "basic") {
           const copy = res.clone();
